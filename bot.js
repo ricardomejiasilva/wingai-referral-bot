@@ -2,6 +2,26 @@ require('dotenv').config();
 const { Client, GatewayIntentBits } = require('discord.js');
 const fetch = (...args) => import('node-fetch').then(({ default: fetch }) => fetch(...args));
 
+// Deploy the bot first. The current endpoint still accepts unsigned requests until cutover.
+function buildReferralRequest(endpoint, payload, secret) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (secret) {
+    if (secret.length < 32 || /\s/.test(secret)) {
+      throw new Error('Invalid DISCORD_REFERRAL_SECRET configuration');
+    }
+    if (new URL(endpoint).protocol !== 'https:') {
+      throw new Error('Authenticated referral requests require HTTPS');
+    }
+    headers.Authorization = 'Bearer ' + secret;
+  }
+  return {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+    ...(secret ? { redirect: 'error' } : {}),
+  };
+}
+
 // Enhanced logging function
 const log = (level, message, data = null) => {
   const timestamp = new Date().toISOString();
@@ -104,15 +124,12 @@ client.on('guildMemberAdd', async (member) => {
       };
 
       log('debug', 'Sending referral data to API', {
-        apiUrl: process.env.REFERRAL_API,
         payload
       });
 
-      const response = await fetch(process.env.REFERRAL_API, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      const endpoint = process.env.REFERRAL_API;
+      const options = buildReferralRequest(endpoint, payload, process.env.DISCORD_REFERRAL_SECRET);
+      const response = await fetch(endpoint, options);
 
       if (response.ok) {
         const responseData = await response.json().catch(() => 'No JSON response');
